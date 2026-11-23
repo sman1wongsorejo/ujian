@@ -200,7 +200,7 @@
       border-radius: 12px; border: 1.5px solid #e2e8f0; 
     }
     .jdh-row label { font-weight: 600; flex: 1; font-size: 14px; padding-right: 8px; }
-    .jdh-row select { flex: 0 0 100px; padding: 8px; border-radius: 8px; font-weight: 700; text-align: center; text-align-last: center; font-size: 13.5px;}
+    .jdh-row select { flex: 0 0 115px; padding: 8px; border-radius: 8px; font-weight: 700; text-align: center; text-align-last: center; font-size: 13.5px;}
 
     .nav-buttons { display: flex; gap: 10px; margin-top: 24px; }
     
@@ -507,6 +507,13 @@
     let isSubmitting = false; 
     let isPenalizing = false;
     let isCoolingDown = false; 
+    let isInteractingWithSelect = false; // Flag pelindung dropdown JDH di mobile
+
+    // Helper bersih untuk mengecek apakah jawaban benar-benar terisi (khususnya JDH & PGK)
+    function isSoalTerjawab(val) {
+      if (val === undefined || val === null) return false;
+      return val.toString().replace(/,/g, '').trim() !== "";
+    }
 
     function prosesLogin() {
       const nisn = document.getElementById('nisn').value.trim(); 
@@ -645,7 +652,7 @@
     function kirimPing() {
       const examSec = document.getElementById('exam-section');
       if (examSec && examSec.style.display !== 'none' && !isSubmitting) {
-        let terjawab = Object.values(jawabanSiswa).filter(v => v !== "" && v !== ",,,,").length;
+        let terjawab = Object.values(jawabanSiswa).filter(v => isSoalTerjawab(v)).length;
         fetch(URL_API_GAS, {
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -678,13 +685,16 @@
 
     function updateNav() {
       dataSoal.forEach((s, i) => {
-        let box = document.getElementById('nav-'+i); if(!box) return; box.className = 'nav-box';
-        let isAns = false;
-        if(s.jenis === "PGK" || s.jenis === "JDH") { if(jawabanSiswa[s.idAsli] && jawabanSiswa[s.idAsli].length > 0 && jawabanSiswa[s.idAsli] !== ",,,^") isAns = true; } 
-        else { if(jawabanSiswa[s.idAsli]) isAns = true; }
+        let box = document.getElementById('nav-'+i); 
+        if(!box) return; 
+        box.className = 'nav-box';
         
-        if(isAns) box.classList.add('answered');
-        if(i === indeksSaatIni) box.classList.add('active');
+        if(isSoalTerjawab(jawabanSiswa[s.idAsli])) {
+          box.classList.add('answered');
+        }
+        if(i === indeksSaatIni) {
+          box.classList.add('active');
+        }
       });
     }
 
@@ -719,6 +729,10 @@
       const opsi = ['A', 'B', 'C', 'D', 'E'];
 
       if (jns === "JDH") {
+        // Hitung jumlah pernyataan aktif yang tersedia pada soal JDH ini (misal 3, 4, atau 5)
+        let jumlahPernyataan = 0;
+        opsi.forEach(h => { if (s.pilihan[h] && s.pilihan[h].toString().trim() !== "") jumlahPernyataan++; });
+
         let valArr = jawabanSiswa[id] ? jawabanSiswa[id].split(',') : [];
         let htmlJdh = `<div style="background: var(--primary-light); border-left: 4px solid var(--primary); padding: 12px 15px; border-radius: 12px; margin-bottom: 20px;">
           <h4 style="margin: 0 0 4px 0; color: var(--primary-hover); font-size: 13.5px; font-weight: 700;">💡 Petunjuk Mengerjakan:</h4>
@@ -727,11 +741,11 @@
 
         for(let j=1; j<=5; j++){
            let hurufBaris = opsi[j-1];
-           if(s.pilihan[hurufBaris]) {
-               let selVal = valArr[j-1] || "";
+           if(s.pilihan[hurufBaris] && s.pilihan[hurufBaris].toString().trim() !== "") {
+               let selVal = (valArr[j-1] || "").trim();
                let dropdownOptions = '<option value="">- Pilih -</option>';
                opsi.forEach(opt => {
-                 if (s.pilihan[opt]) {
+                 if (s.pilihan[opt] && s.pilihan[opt].toString().trim() !== "") {
                    let isSelected = (selVal === opt) ? 'selected' : '';
                    dropdownOptions += `<option value="${opt}" ${isSelected}>Opsi ${opt}</option>`;
                  }
@@ -739,7 +753,13 @@
                
                htmlJdh += `<div class="jdh-row">
                  <label>${j}. ${s.pilihan[hurufBaris]}</label>
-                 <select onchange="simpanJDH(${indeks}, ${id}, ${j-1}, this.value)">${dropdownOptions}</select>
+                 <select 
+                   onfocus="isInteractingWithSelect = true;" 
+                   ontouchstart="isInteractingWithSelect = true;"
+                   onblur="setTimeout(() => { isInteractingWithSelect = false; }, 300);"
+                   onchange="isInteractingWithSelect = false; simpanJDH(${indeks}, ${id}, ${j-1}, this.value, ${jumlahPernyataan})">
+                   ${dropdownOptions}
+                 </select>
                </div>`;
            }
         }
@@ -799,14 +819,25 @@
           jawabanSiswa[id] = arr.join(',');
       } else { jawabanSiswa[id] = huruf; }
       
-      let sv = JSON.parse(localStorage.getItem(sessionKey)); sv.jawaban = jawabanSiswa; localStorage.setItem(sessionKey, JSON.stringify(sv));
+      let sv = JSON.parse(localStorage.getItem(sessionKey)); 
+      if (sv) { sv.jawaban = jawabanSiswa; localStorage.setItem(sessionKey, JSON.stringify(sv)); }
       tampilkanSoal(indeks);
     }
 
-    function simpanJDH(indeks, id, urutanArray, nilaiPilihan) {
-      let arr = jawabanSiswa[id] ? jawabanSiswa[id].split(',') : ["","","","",""];
-      arr[urutanArray] = nilaiPilihan; jawabanSiswa[id] = arr.join(','); 
-      let sv = JSON.parse(localStorage.getItem(sessionKey)); sv.jawaban = jawabanSiswa; localStorage.setItem(sessionKey, JSON.stringify(sv));
+    function simpanJDH(indeks, id, urutanArray, nilaiPilihan, jumlahPernyataan = 5) {
+      let arr = jawabanSiswa[id] ? jawabanSiswa[id].split(',') : Array(jumlahPernyataan).fill("");
+      // Pastikan panjang array selalu pas dengan jumlah pernyataan aktual (3, 4, atau 5)
+      if (arr.length > jumlahPernyataan) {
+        arr = arr.slice(0, jumlahPernyataan);
+      } else {
+        while (arr.length < jumlahPernyataan) arr.push("");
+      }
+
+      arr[urutanArray] = nilaiPilihan;
+      jawabanSiswa[id] = arr.join(','); 
+      
+      let sv = JSON.parse(localStorage.getItem(sessionKey)); 
+      if (sv) { sv.jawaban = jawabanSiswa; localStorage.setItem(sessionKey, JSON.stringify(sv)); }
       updateNav();
     }
 
@@ -848,7 +879,7 @@
         }
       }
 
-      let trjwb = Object.values(jawabanSiswa).filter(v => v !== "" && v !== ",,,,").length;
+      let trjwb = Object.values(jawabanSiswa).filter(v => isSoalTerjawab(v)).length;
       let blm = dataSoal.length - trjwb;
       if(confirm(blm > 0 ? `Masih ada ${blm} soal yang belum dijawab. Yakin ingin mengakhiri ujian sekarang?` : "Apakah Anda yakin ingin menyelesaikan ujian ini?")) { 
           kirimData(false); 
@@ -1029,6 +1060,10 @@
     });
 
     window.addEventListener('blur', function() {
+      // Abaikan blur jika siswa sedang membuka native dropdown <select> pada soal JDH
+      if (isInteractingWithSelect || (document.activeElement && document.activeElement.tagName === 'SELECT')) {
+        return;
+      }
       catatPelanggaran("Membuka Layar Melayang (Split Screen/Notifikasi) atau Aplikasi Lain");
     });
   </script>
