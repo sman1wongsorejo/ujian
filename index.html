@@ -253,13 +253,20 @@
       box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.08);
     }
     
+    /* Styling Soal Menjodohkan (JDH) Responsif Model CBT Adaptif */
     .jdh-row { 
-      display: flex; align-items: center; justify-content: space-between; 
-      background: #ffffff; padding: 12px 14px; margin-bottom: 8px; 
-      border-radius: 12px; border: 1.5px solid #e2e8f0; 
+      display: flex; flex-direction: column; gap: 10px;
+      background: #f8fafc; padding: 14px 16px; margin-bottom: 12px; 
+      border-radius: 14px; border: 1.5px solid #e2e8f0; 
     }
-    .jdh-row label { font-weight: 600; flex: 1; font-size: 14px; padding-right: 8px; }
-    .jdh-row select { flex: 0 0 115px; padding: 8px; border-radius: 8px; font-weight: 700; text-align: center; text-align-last: center; font-size: 13.5px;}
+    .jdh-row label { 
+      font-weight: 600; font-size: 14.5px; color: var(--text-main); line-height: 1.5; 
+    }
+    .jdh-row select { 
+      width: 100%; padding: 11px 14px; border-radius: 10px; 
+      font-weight: 700; font-size: 13.5px; background: #ffffff;
+      text-align: left; text-align-last: left;
+    }
 
     .nav-buttons { display: flex; gap: 10px; margin-top: 24px; }
     
@@ -320,8 +327,6 @@
       .card::before { height: 4px; }
       .header-title h2 { font-size: 19px; }
       .header-logo { max-width: 150px; }
-      .jdh-row { flex-direction: column; align-items: flex-start; gap: 6px; } 
-      .jdh-row select { width: 100%; flex: none; } 
       .nav-grid { justify-content: center; }
       .nav-box { width: 35px; height: 35px; font-size: 13px; }
     }
@@ -913,39 +918,51 @@
       const opsi = ['A', 'B', 'C', 'D', 'E'];
 
       if (jns === "JDH") {
-        let jumlahPernyataan = 0;
-        opsi.forEach(h => { if (s.pilihan[h] && s.pilihan[h].toString().trim() !== "") jumlahPernyataan++; });
+        const keysAktif = opsi.filter(h => s.pilihan[h] && s.pilihan[h].toString().trim() !== "");
+        const jumlahPernyataan = keysAktif.length;
+        const punyaPemisah = keysAktif.some(h => s.pilihan[h].toString().includes('=='));
+
+        // Ekstrak sisi kiri & kanan jika menggunakan format "Pernyataan Kiri == Pasangan Kanan"
+        const daftarPasangan = keysAktif.map(h => {
+          const raw = s.pilihan[h].toString();
+          if (raw.includes('==')) {
+            const bagian = raw.split('==');
+            return { hurufAsli: h, kiri: bagian[0].trim(), kanan: bagian.slice(1).join('==').trim() };
+          }
+          return { hurufAsli: h, kiri: raw.trim(), kanan: "" };
+        });
 
         let valArr = jawabanSiswa[id] ? jawabanSiswa[id].split(',') : [];
-        let htmlJdh = `<div style="background: var(--primary-light); border-left: 4px solid var(--primary); padding: 12px 15px; border-radius: 12px; margin-bottom: 20px;">
-          <h4 style="margin: 0 0 4px 0; color: var(--primary-hover); font-size: 13.5px; font-weight: 700;">💡 Petunjuk Mengerjakan:</h4>
-          <p style="margin: 0; font-size: 12.5px; color: var(--text-main); line-height: 1.5; font-weight: 500;">Baca daftar pilihan jawaban pada Teks Soal di atas, lalu pilih pasangan yang tepat pada menu di bawah.</p>
+        let htmlJdh = `<div style="background: var(--primary-light); border-left: 4px solid var(--primary); padding: 12px 15px; border-radius: 12px; margin-bottom: 18px;">
+          <h4 style="margin: 0 0 4px 0; color: var(--primary-hover); font-size: 13.5px; font-weight: 700;">💡 Petunjuk Menjodohkan:</h4>
+          <p style="margin: 0; font-size: 12.5px; color: var(--text-main); line-height: 1.5; font-weight: 500;">${punyaPemisah ? 'Pilih pasangan jawaban yang paling tepat pada masing-masing pernyataan di bawah ini.' : 'Baca daftar pilihan jawaban pada Teks Soal di atas, lalu pilih pasangan yang tepat pada menu di bawah.'}</p>
         </div>`;
 
-        for(let j=1; j<=5; j++){
-           let hurufBaris = opsi[j-1];
-           if(s.pilihan[hurufBaris] && s.pilihan[hurufBaris].toString().trim() !== "") {
-               let selVal = (valArr[j-1] || "").trim();
-               let dropdownOptions = '<option value="">- Pilih -</option>';
-               opsi.forEach(opt => {
-                 if (s.pilihan[opt] && s.pilihan[opt].toString().trim() !== "") {
-                   let isSelected = (selVal === opt) ? 'selected' : '';
-                   dropdownOptions += `<option value="${opt}" ${isSelected}>Opsi ${opt}</option>`;
-                 }
-               });
-               
-               htmlJdh += `<div class="jdh-row">
-                 <label>${j}. ${formatKontenSoal(s.pilihan[hurufBaris], false)}</label>
-                 <select 
-                   onfocus="isInteractingWithSelect = true;" 
-                   ontouchstart="isInteractingWithSelect = true;"
-                   onblur="setTimeout(() => { isInteractingWithSelect = false; }, 300);"
-                   onchange="isInteractingWithSelect = false; simpanJDH(${indeks}, ${id}, ${j-1}, this.value, ${jumlahPernyataan})">
-                   ${dropdownOptions}
-                 </select>
-               </div>`;
-           }
-        }
+        daftarPasangan.forEach((item, idxBaris) => {
+          let selVal = (valArr[idxBaris] || "").trim();
+          let dropdownOptions = '<option value="">-- Pilih Pasangan Jawaban --</option>';
+
+          daftarPasangan.forEach((optItem) => {
+            const kodeOpsi = optItem.hurufAsli;
+            const teksTampil = punyaPemisah && optItem.kanan
+              ? `${kodeOpsi}. ${optItem.kanan.replace(/<[^>]*>/g, '')}`
+              : `Opsi ${kodeOpsi}`;
+            const isSelected = (selVal === kodeOpsi) ? 'selected' : '';
+            dropdownOptions += `<option value="${kodeOpsi}" ${isSelected}>${teksTampil}</option>`;
+          });
+
+          htmlJdh += `<div class="jdh-row">
+            <label>${idxBaris + 1}. ${formatKontenSoal(item.kiri, false)}</label>
+            <select 
+              onfocus="isInteractingWithSelect = true;" 
+              ontouchstart="isInteractingWithSelect = true;"
+              onblur="setTimeout(() => { isInteractingWithSelect = false; }, 300);"
+              onchange="isInteractingWithSelect = false; simpanJDH(${indeks}, ${id}, ${idxBaris}, this.value, ${jumlahPernyataan})">
+              ${dropdownOptions}
+            </select>
+          </div>`;
+        });
+
         pilArea.innerHTML = htmlJdh;
       } 
       else if (jns === "ESAI" || jns === "ESSAY") {
