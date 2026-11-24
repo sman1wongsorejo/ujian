@@ -574,6 +574,24 @@
       return val.toString().replace(/,/g, '').trim() !== "";
     }
 
+    // Mengacak urutan tampilan opsi khusus PG dan PGK tanpa mengubah nilai kunci asli (A-E)
+    function siapkanUrutanOpsi(daftarSoal) {
+      const opsiMaster = ['A', 'B', 'C', 'D', 'E'];
+      return daftarSoal.map(s => {
+        if (s.urutanOpsi && Array.isArray(s.urutanOpsi)) return s;
+
+        let opsiTersedia = opsiMaster.filter(h => s.pilihan && s.pilihan[h] && s.pilihan[h].toString().trim() !== "");
+        if (s.jenis === "PG" || s.jenis === "PGK") {
+          for (let i = opsiTersedia.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [opsiTersedia[i], opsiTersedia[j]] = [opsiTersedia[j], opsiTersedia[i]];
+          }
+        }
+        s.urutanOpsi = opsiTersedia;
+        return s;
+      });
+    }
+
     // =========================================================================
     // ENGINE FORMATTER SOAL: AUTO-PARSER TABEL MARKDOWN & PROTEKSI TAG KODE
     // =========================================================================
@@ -587,13 +605,10 @@
     }
 
     function lindungiTagKodeInline(teks) {
-      // 1. Ubah inline code `...` menjadi badge kode yang di-escape aman
       let hasil = teks.replace(/`([^`]+)`/g, function(_, isiKode) {
         return `<code class="cbt-inline-code">${escapeHtmlChars(isiKode)}</code>`;
       });
 
-      // 2. Proteksi tag HTML pemrograman (seperti <div>, <form>, <script>, <input>, dll)
-      //    kecuali tag formatting aman yang dipakai guru (<b>, <i>, <u>, <strong>, <em>, <sub>, <sup>, <br>)
       hasil = hasil.replace(/<\/?([a-zA-Z][a-zA-Z0-9-]*)(\s[^<>]*)?>/g, function(fullMatch, tagName) {
         const tagAman = ['b', 'strong', 'i', 'em', 'u', 'sub', 'sup', 'br', 'code'];
         if (tagAman.includes(tagName.toLowerCase())) {
@@ -609,7 +624,6 @@
       if (!teksMentah) return "";
       let teks = teksMentah.toString().replace(/\r\n/g, '\n');
 
-      // 1. Simpan blok kode ```...``` ke placeholder agar isinya kebal dari parser tabel & <br>
       const codePlaceholders = [];
       teks = teks.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, function(_, lang, isiKode) {
         const idx = codePlaceholders.length;
@@ -617,7 +631,6 @@
         return `__CBT_CODE_BLOCK_${idx}__`;
       });
 
-      // 2. Simpan tabel HTML manual <table>...</table> (jika guru menulis HTML table langsung)
       const htmlTablePlaceholders = [];
       if (izinkanTabel) {
         teks = teks.replace(/<table[\s\S]*?<\/table>/gi, function(matchTable) {
@@ -628,16 +641,13 @@
         });
       }
 
-      // 3. Proses baris demi baris untuk mendeteksi Tabel Markdown (| col1 | col2 |)
       const baris = teks.split('\n');
       let hasilBaris = [];
       let sedangTabel = false;
 
       baris.forEach(b => {
         let trimB = b.trim();
-        // Deteksi baris tabel Markdown: diawali & diakhiri '|' serta minimal punya 2 kolom
         if (izinkanTabel && trimB.startsWith('|') && trimB.endsWith('|') && trimB.length > 2) {
-          // Lewati baris pemisah header Markdown seperti |---|---| atau | :---: | ---: |
           if (/^\|[\s\-:|]+\|$/.test(trimB)) {
             return;
           }
@@ -665,13 +675,11 @@
         hasilBaris.push('</tbody></table></div>');
       }
 
-      // 4. Gabungkan baris dengan <br>, namun bersihkan <br> berlebih di sekitar blok tabel & kode
       let outputAkhir = hasilBaris.join('<br>');
       outputAkhir = outputAkhir
         .replace(/<\/div><br>/g, '</div>')
         .replace(/<br><div class="cbt-table-wrap">/g, '<div class="cbt-table-wrap">');
 
-      // Kembalikan blok kode ```...```
       codePlaceholders.forEach((htmlBlock, idx) => {
         outputAkhir = outputAkhir
           .replace(`<br>__CBT_CODE_BLOCK_${idx}__<br>`, htmlBlock)
@@ -680,7 +688,6 @@
           .replace(`__CBT_CODE_BLOCK_${idx}__`, htmlBlock);
       });
 
-      // Kembalikan tabel HTML manual
       htmlTablePlaceholders.forEach((htmlTbl, idx) => {
         outputAkhir = outputAkhir
           .replace(`<br>__CBT_HTML_TABLE_${idx}__<br>`, htmlTbl)
@@ -721,7 +728,7 @@
         }
         
         identitas = res.siswa; 
-        dataSoal = res.soal; 
+        dataSoal = siapkanUrutanOpsi(res.soal); 
         durasi = res.durasi; 
         sessionKey = `CBT_SMANJO_${identitas.nisn}_${kodeUjian}`;
         jawabanSiswa = res.jawabanTersimpan || {}; 
@@ -810,7 +817,7 @@
       if(saved) {
         let d = JSON.parse(saved); 
         jawabanSiswa = (Object.keys(d.jawaban || {}).length > 0) ? d.jawaban : jawabanSiswa;
-        dataSoal = d.soal;
+        dataSoal = siapkanUrutanOpsi(d.soal);
         if(d.pelanggaran >= 4) { kirimData(true); return; } endT = d.endTime;
       } else {
         endT = Date.now() + (durasi * 60000); 
@@ -892,7 +899,6 @@
       if (s.gambar && s.gambar.toString().trim() !== "") {
         elemenGambar = `<img src="${s.gambar.trim()}" alt="Gambar Soal" style="max-width: 100%; height: auto; border-radius: 10px; margin-bottom: 14px; display: block; border: 1px solid #e2e8f0;">`;
       }
-      // Render pertanyaan dengan Auto-Parser Tabel Markdown & Proteksi Tag Kode
       document.getElementById('teksPertanyaan').innerHTML = elemenGambar + formatKontenSoal(s.pertanyaan, true);
 
       const lbl = document.getElementById('labelJenisSoal');
@@ -957,7 +963,9 @@
       }
       else {
         let htmlOpsiAll = "";
-        opsi.forEach(h => {
+        const daftarOpsiRender = (s.urutanOpsi && s.urutanOpsi.length > 0) ? s.urutanOpsi : opsi;
+        
+        daftarOpsiRender.forEach((h, idxTampil) => {
           if(s.pilihan[h]) {
             let isCheck = false; let inputType = "radio";
             if(jns === "PGK") {
@@ -966,10 +974,12 @@
                 isCheck = arrAns.includes(h);
             } else { isCheck = (jawabanSiswa[id] === h); }
             
-            // Proteksi tag kode pemrograman juga diterapkan di dalam opsi jawaban A-E
+            // Label huruf tampilan berurutan (A, B, C, D, E), namun nilai tersimpan tetap huruf kunci asli (h)
+            const labelHurufTampil = opsi[idxTampil] || h;
+            
             htmlOpsiAll += `<label class="option-label ${isCheck ? 'selected' : ''}" onclick="simpanPGKBS(${indeks}, ${id}, '${h}', '${jns}', this)">
                 <input type="${inputType}" name="opsi_${id}" value="${h}" ${isCheck ? 'checked' : ''} onclick="event.stopPropagation(); simpanPGKBS(${indeks}, ${id}, '${h}', '${jns}', this)">
-                <b style="color:var(--text-main); font-size: 15px;">${h}.</b> <span style="margin-left:10px;">${formatKontenSoal(s.pilihan[h], false)}</span></label>`;
+                <b style="color:var(--text-main); font-size: 15px;">${labelHurufTampil}.</b> <span style="margin-left:10px;">${formatKontenSoal(s.pilihan[h], false)}</span></label>`;
           }
         });
         pilArea.innerHTML = htmlOpsiAll;
