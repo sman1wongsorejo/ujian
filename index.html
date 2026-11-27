@@ -588,19 +588,34 @@
       return val.toString().replace(/,/g, '').trim() !== "";
     }
 
+    function acakArray(arr) {
+      const hasil = [...arr];
+      for (let i = hasil.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [hasil[i], hasil[j]] = [hasil[j], hasil[i]];
+      }
+      return hasil;
+    }
+
     function siapkanUrutanOpsi(daftarSoal) {
       const opsiMaster = ['A', 'B', 'C', 'D', 'E'];
       return daftarSoal.map(s => {
-        if (s.urutanOpsi && Array.isArray(s.urutanOpsi)) return s;
+        const opsiTersedia = opsiMaster.filter(h => s.pilihan && s.pilihan[h] && s.pilihan[h].toString().trim() !== "");
 
-        let opsiTersedia = opsiMaster.filter(h => s.pilihan && s.pilihan[h] && s.pilihan[h].toString().trim() !== "");
-        if (s.jenis === "PG" || s.jenis === "PGK") {
-          for (let i = opsiTersedia.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [opsiTersedia[i], opsiTersedia[j]] = [opsiTersedia[j], opsiTersedia[i]];
+        // Acak urutan pilihan untuk PG & PGK (disimpan agar konsisten jika refresh)
+        if (!s.urutanOpsi || !Array.isArray(s.urutanOpsi)) {
+          if (s.jenis === "PG" || s.jenis === "PGK") {
+            s.urutanOpsi = acakArray(opsiTersedia);
+          } else {
+            s.urutanOpsi = opsiTersedia;
           }
         }
-        s.urutanOpsi = opsiTersedia;
+
+        // Acak urutan pilihan dropdown untuk soal Menjodohkan (JDH) per siswa tanpa mengubah bank soal
+        if (s.jenis === "JDH" && (!s.urutanDropdownJdh || !Array.isArray(s.urutanDropdownJdh))) {
+          s.urutanDropdownJdh = acakArray(opsiTersedia);
+        }
+
         return s;
       });
     }
@@ -1019,6 +1034,11 @@
           return { hurufAsli: h, kiri: raw.trim(), kanan: "" };
         });
 
+        // Gunakan urutan dropdown yang sudah diacak per siswa (value tetap kode huruf asli A-E untuk penilaian server)
+        const urutanDropdown = (s.urutanDropdownJdh && s.urutanDropdownJdh.length > 0)
+          ? s.urutanDropdownJdh
+          : keysAktif;
+
         let valArr = jawabanSiswa[id] ? jawabanSiswa[id].split(',') : [];
         let htmlJdh = `<div style="background: var(--primary-light); border-left: 4px solid var(--primary); padding: 12px 15px; border-radius: 12px; margin-bottom: 18px;">
           <h4 style="margin: 0 0 4px 0; color: var(--primary-hover); font-size: 13.5px; font-weight: 700;">💡 Petunjuk Menjodohkan:</h4>
@@ -1029,10 +1049,13 @@
           let selVal = (valArr[idxBaris] || "").trim();
           let dropdownOptions = '<option value="">-- Pilih Pasangan Jawaban --</option>';
 
-          daftarPasangan.forEach((optItem) => {
+          urutanDropdown.forEach((kodeHuruf) => {
+            const optItem = daftarPasangan.find(p => p.hurufAsli === kodeHuruf);
+            if (!optItem) return;
+
             const kodeOpsi = optItem.hurufAsli;
             const teksTampil = punyaPemisah && optItem.kanan
-              ? `${kodeOpsi}. ${optItem.kanan.replace(/<[^>]*>/g, '')}`
+              ? optItem.kanan.replace(/<[^>]*>/g, '')
               : `Opsi ${kodeOpsi}`;
             const isSelected = (selVal === kodeOpsi) ? 'selected' : '';
             dropdownOptions += `<option value="${kodeOpsi}" ${isSelected}>${teksTampil}</option>`;
