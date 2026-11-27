@@ -606,6 +606,19 @@
     }
 
     // =========================================================================
+    // KONVERTER LINK GAMBAR GOOGLE DRIVE OTOMATIS
+    // =========================================================================
+    function normalisasiUrlGambar(url) {
+      if (!url) return "";
+      let clean = url.toString().trim();
+      const matchDrive = clean.match(/(?:drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?.*id=|thumbnail\?.*id=)|docs\.google\.com\/.*\/d\/)([a-zA-Z0-9_-]{15,})/);
+      if (matchDrive && matchDrive[1]) {
+        return `https://lh3.googleusercontent.com/d/${matchDrive[1]}`;
+      }
+      return clean;
+    }
+
+    // =========================================================================
     // ENGINE FORMATTER SOAL: AUTO-PARSER MATRIKS LATEX, TABEL & PROTEKSI KODE
     // =========================================================================
     function escapeHtmlChars(str) {
@@ -619,13 +632,13 @@
 
     function konversiMatriksKeLatex(teks) {
       if (!teks) return "";
-      // Mengubah pola [([baris 1]; [baris 2])] menjadi sintaks LaTeX bmatrix
+      // Mengubah pola [([baris 1]; [baris 2])] menjadi sintaks LaTeX bmatrix dengan pembatas \( ... \) agar aman dari simbol $
       return teks.replace(/\[\(\[(.*?)\]\)\]/g, function(match, isiMatriks) {
         const baris = isiMatriks.split(/\]\s*;\s*\[/);
         const latexRows = baris.map(b => {
           return b.split(',').map(elemen => elemen.trim()).join(' & ');
         });
-        return `$\\begin{bmatrix} ${latexRows.join(' \\\\ ')} \\end{bmatrix}$`;
+        return `\\(\\begin{bmatrix} ${latexRows.join(' \\\\ ')} \\end{bmatrix}\\)`;
       });
     }
 
@@ -660,14 +673,14 @@
       // 2. Konversi otomatis pola matriks [([ ... ])] menjadi LaTeX
       teks = konversiMatriksKeLatex(teks);
 
-      // 3. Proteksi blok rumus LaTeX ($...$ dan $$...$$) agar tanda < atau > tidak di-escape HTML
+      // 3. Proteksi blok rumus LaTeX ($$...$$ dan \(...\)) agar tanda < atau > tidak di-escape HTML
       const mathPlaceholders = [];
       teks = teks.replace(/\$\$([\s\S]*?)\$\$/g, function(matchMath) {
         const idx = mathPlaceholders.length;
         mathPlaceholders.push(matchMath);
         return `__CBT_MATH_BLOCK_${idx}__`;
       });
-      teks = teks.replace(/\$([^\$\n]+?)\$/g, function(matchMath) {
+      teks = teks.replace(/\\\(([\s\S]*?)\\\)/g, function(matchMath) {
         const idx = mathPlaceholders.length;
         mathPlaceholders.push(matchMath);
         return `__CBT_MATH_BLOCK_${idx}__`;
@@ -756,7 +769,7 @@
         renderMathInElement(targetElement, {
           delimiters: [
             { left: "$$", right: "$$", display: true },
-            { left: "$", right: "$", display: false }
+            { left: "\\(", right: "\\)", display: false }
           ],
           throwOnError: false
         });
@@ -972,7 +985,12 @@
       
       let elemenGambar = '';
       if (s.gambar && s.gambar.toString().trim() !== "") {
-        elemenGambar = `<img src="${s.gambar.trim()}" alt="Gambar Soal" style="max-width: 100%; height: auto; border-radius: 10px; margin-bottom: 14px; display: block; border: 1px solid #e2e8f0;">`;
+        const urlGambarFinal = normalisasiUrlGambar(s.gambar);
+        const matchDriveId = s.gambar.toString().match(/(?:file\/d\/|id=|\/d\/)([a-zA-Z0-9_-]{15,})/);
+        const fallbackAttr = matchDriveId 
+          ? `onerror="if(!this.dataset.retry){this.dataset.retry='1';this.src='https://drive.google.com/thumbnail?id=${matchDriveId[1]}&sz=w1000';}"` 
+          : '';
+        elemenGambar = `<img src="${urlGambarFinal}" ${fallbackAttr} alt="Gambar Soal" style="max-width: 100%; height: auto; border-radius: 10px; margin-bottom: 14px; display: block; border: 1px solid #e2e8f0;">`;
       }
       document.getElementById('teksPertanyaan').innerHTML = elemenGambar + formatKontenSoal(s.pertanyaan, true);
 
