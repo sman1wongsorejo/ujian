@@ -10,6 +10,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   
+  <!-- KaTeX CSS & JS untuk Render Rumus & Matriks -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+
   <style>
     :root { 
       --primary: #4f46e5;
@@ -179,6 +184,10 @@
     
     .student-info { width: 100%; text-align: left; font-size: 12px; color: var(--text-muted); font-weight: 600;}
     .question-text { font-size: 15px; font-weight: 600; line-height: 1.7; margin-bottom: 22px; color: var(--text-main); }
+
+    /* Penyesuaian tampilan KaTeX agar responsif di layar HP */
+    .katex { font-size: 1.08em; }
+    .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
 
     /* Styling Tabel Soal (Markdown & HTML Table Responsive) */
     .cbt-table-wrap {
@@ -597,7 +606,7 @@
     }
 
     // =========================================================================
-    // ENGINE FORMATTER SOAL: AUTO-PARSER TABEL MARKDOWN & PROTEKSI TAG KODE
+    // ENGINE FORMATTER SOAL: AUTO-PARSER MATRIKS LATEX, TABEL & PROTEKSI KODE
     // =========================================================================
     function escapeHtmlChars(str) {
       return str
@@ -606,6 +615,18 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#039;");
+    }
+
+    function konversiMatriksKeLatex(teks) {
+      if (!teks) return "";
+      // Mengubah pola [([baris 1]; [baris 2])] menjadi sintaks LaTeX bmatrix
+      return teks.replace(/\[\(\[(.*?)\]\)\]/g, function(match, isiMatriks) {
+        const baris = isiMatriks.split(/\]\s*;\s*\[/);
+        const latexRows = baris.map(b => {
+          return b.split(',').map(elemen => elemen.trim()).join(' & ');
+        });
+        return `$\\begin{bmatrix} ${latexRows.join(' \\\\ ')} \\end{bmatrix}$`;
+      });
     }
 
     function lindungiTagKodeInline(teks) {
@@ -628,6 +649,7 @@
       if (!teksMentah) return "";
       let teks = teksMentah.toString().replace(/\r\n/g, '\n');
 
+      // 1. Proteksi blok kode ``` ... ``` terlebih dahulu
       const codePlaceholders = [];
       teks = teks.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, function(_, lang, isiKode) {
         const idx = codePlaceholders.length;
@@ -635,6 +657,23 @@
         return `__CBT_CODE_BLOCK_${idx}__`;
       });
 
+      // 2. Konversi otomatis pola matriks [([ ... ])] menjadi LaTeX
+      teks = konversiMatriksKeLatex(teks);
+
+      // 3. Proteksi blok rumus LaTeX ($...$ dan $$...$$) agar tanda < atau > tidak di-escape HTML
+      const mathPlaceholders = [];
+      teks = teks.replace(/\$\$([\s\S]*?)\$\$/g, function(matchMath) {
+        const idx = mathPlaceholders.length;
+        mathPlaceholders.push(matchMath);
+        return `__CBT_MATH_BLOCK_${idx}__`;
+      });
+      teks = teks.replace(/\$([^\$\n]+?)\$/g, function(matchMath) {
+        const idx = mathPlaceholders.length;
+        mathPlaceholders.push(matchMath);
+        return `__CBT_MATH_BLOCK_${idx}__`;
+      });
+
+      // 4. Proteksi tabel HTML bawaan
       const htmlTablePlaceholders = [];
       if (izinkanTabel) {
         teks = teks.replace(/<table[\s\S]*?<\/table>/gi, function(matchTable) {
@@ -645,6 +684,7 @@
         });
       }
 
+      // 5. Parsing tabel Markdown
       const baris = teks.split('\n');
       let hasilBaris = [];
       let sedangTabel = false;
@@ -684,6 +724,7 @@
         .replace(/<\/div><br>/g, '</div>')
         .replace(/<br><div class="cbt-table-wrap">/g, '<div class="cbt-table-wrap">');
 
+      // Kembalikan blok kode
       codePlaceholders.forEach((htmlBlock, idx) => {
         outputAkhir = outputAkhir
           .replace(`<br>__CBT_CODE_BLOCK_${idx}__<br>`, htmlBlock)
@@ -692,6 +733,7 @@
           .replace(`__CBT_CODE_BLOCK_${idx}__`, htmlBlock);
       });
 
+      // Kembalikan tabel HTML
       htmlTablePlaceholders.forEach((htmlTbl, idx) => {
         outputAkhir = outputAkhir
           .replace(`<br>__CBT_HTML_TABLE_${idx}__<br>`, htmlTbl)
@@ -700,7 +742,25 @@
           .replace(`__CBT_HTML_TABLE_${idx}__`, htmlTbl);
       });
 
+      // Kembalikan rumus LaTeX
+      mathPlaceholders.forEach((mathStr, idx) => {
+        outputAkhir = outputAkhir.replace(`__CBT_MATH_BLOCK_${idx}__`, mathStr);
+      });
+
       return outputAkhir;
+    }
+
+    function renderRumusKaTeX(targetElement) {
+      if (!targetElement) return;
+      if (typeof renderMathInElement === "function") {
+        renderMathInElement(targetElement, {
+          delimiters: [
+            { left: "$$", right: "$$", display: true },
+            { left: "$", right: "$", display: false }
+          ],
+          throwOnError: false
+        });
+      }
     }
 
     function prosesLogin() {
@@ -1009,6 +1069,9 @@
         });
         pilArea.innerHTML = htmlOpsiAll;
       }
+
+      // Render seluruh ekspresi matematika/matriks LaTeX pada area soal & opsi jawaban
+      renderRumusKaTeX(wrapperSoal);
 
       document.getElementById('btnPrev').style.visibility = indeks === 0 ? 'hidden' : 'visible';
       if(indeks === dataSoal.length - 1) { 
