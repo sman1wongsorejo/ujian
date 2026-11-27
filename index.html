@@ -568,18 +568,17 @@
     let interval; 
     let pingInterval;
     let sessionKey = "";
+    let lastSentAnswersStr = "";
     let isSubmitting = false; 
     let isPenalizing = false;
     let isCoolingDown = false; 
     let isInteractingWithSelect = false;
 
-    // Helper bersih untuk mengecek apakah jawaban benar-benar terisi (khususnya JDH & PGK)
     function isSoalTerjawab(val) {
       if (val === undefined || val === null) return false;
       return val.toString().replace(/,/g, '').trim() !== "";
     }
 
-    // Mengacak urutan tampilan opsi khusus PG dan PGK tanpa mengubah nilai kunci asli (A-E)
     function siapkanUrutanOpsi(daftarSoal) {
       const opsiMaster = ['A', 'B', 'C', 'D', 'E'];
       return daftarSoal.map(s => {
@@ -736,7 +735,8 @@
         dataSoal = siapkanUrutanOpsi(res.soal); 
         durasi = res.durasi; 
         sessionKey = `CBT_SMANJO_${identitas.nisn}_${kodeUjian}`;
-        jawabanSiswa = res.jawabanTersimpan || {}; 
+        jawabanSiswa = res.jawabanTersimpan || {};
+        lastSentAnswersStr = Object.keys(jawabanSiswa).length > 0 ? JSON.stringify(jawabanSiswa) : "";
         
         document.getElementById('dash-nama').innerText = identitas.nama; 
         document.getElementById('dash-nisn').innerText = identitas.nisn; 
@@ -841,7 +841,10 @@
     function kirimPing() {
       const examSec = document.getElementById('exam-section');
       if (examSec && examSec.style.display !== 'none' && !isSubmitting) {
-        let terjawab = Object.values(jawabanSiswa).filter(v => isSoalTerjawab(v)).length;
+        const terjawab = Object.values(jawabanSiswa).filter(v => isSoalTerjawab(v)).length;
+        const currentAnswersStr = JSON.stringify(jawabanSiswa || {});
+        const adaPerubahan = currentAnswersStr !== lastSentAnswersStr && currentAnswersStr !== "{}";
+
         fetch(URL_API_GAS, {
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -851,9 +854,16 @@
             nama: identitas.nama,
             kodeUjian: kodeUjian,
             terjawab: terjawab,
-            jawabanSiswaStr: JSON.stringify(jawabanSiswa) 
+            jawabanSiswaStr: adaPerubahan ? currentAnswersStr : ""
           })
-        }).catch(err => console.error("Gagal kirim ping:", err));
+        })
+        .then(res => res.json())
+        .then(data => {
+          if (data && data.status === "ok" && adaPerubahan) {
+            lastSentAnswersStr = currentAnswersStr;
+          }
+        })
+        .catch(err => console.error("Gagal kirim ping:", err));
       }
     }
 
@@ -922,7 +932,6 @@
         const jumlahPernyataan = keysAktif.length;
         const punyaPemisah = keysAktif.some(h => s.pilihan[h].toString().includes('=='));
 
-        // Ekstrak sisi kiri & kanan jika menggunakan format "Pernyataan Kiri == Pasangan Kanan"
         const daftarPasangan = keysAktif.map(h => {
           const raw = s.pilihan[h].toString();
           if (raw.includes('==')) {
@@ -991,7 +1000,6 @@
                 isCheck = arrAns.includes(h);
             } else { isCheck = (jawabanSiswa[id] === h); }
             
-            // Label huruf tampilan berurutan (A, B, C, D, E), namun nilai tersimpan tetap huruf kunci asli (h)
             const labelHurufTampil = opsi[idxTampil] || h;
             
             htmlOpsiAll += `<label class="option-label ${isCheck ? 'selected' : ''}" onclick="simpanPGKBS(${indeks}, ${id}, '${h}', '${jns}', this)">
